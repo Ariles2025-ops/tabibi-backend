@@ -47,6 +47,7 @@ public class GestionErreursApi {
             NotificationIntrouvableException.class,
             TeleconsultationIntrouvableException.class,
             CandidatureIntrouvableException.class,
+            dz.tabibi.backend.demandes.domain.DemandeIntrouvableException.class,
             ConversationIntrouvableException.class,
             AvisIntrouvableException.class,
             BesoinIntrouvableException.class,
@@ -63,12 +64,14 @@ public class GestionErreursApi {
             OrdonnanceInvalideException.class,
             CreneauInvalideException.class,
             CandidatureInvalideException.class,
+            dz.tabibi.backend.demandes.domain.DemandeInvalideException.class,
             MessageInvalideException.class,
             AvisInvalideException.class,
             BesoinInvalideException.class,
             ReponseInvalideException.class,
             ProfilInvalideException.class,
             CabinetInvalideException.class,
+            dz.tabibi.backend.notifications.domain.AppareilInvalideException.class,
             dz.tabibi.backend.annuaire.domain.FicheInvalideException.class})
     public ResponseEntity<ErreurApi> invalide(RuntimeException ex) {
         return reponse(HttpStatus.BAD_REQUEST, ex);

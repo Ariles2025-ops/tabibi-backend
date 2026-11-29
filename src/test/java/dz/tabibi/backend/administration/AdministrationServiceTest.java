@@ -40,7 +40,7 @@ class AdministrationServiceTest {
     /** Comptes auxquels le role MEDECIN a ete donne. */
     private final List<UUID> comptesMedecins = new java.util.ArrayList<>();
     private final AdministrationService service =
-            new AdministrationService(candidatures, medecins, new NotifieurInterne(notifications), comptesMedecins::add);
+            new AdministrationService(candidatures, medecins, new NotifieurInterne(notifications), comptesMedecins::add, "ndawik.com");
 
     /** Candidature deposee a une date choisie, enregistree directement (sans passer par le service). */
     private CandidatureMedecin deposeeLe(UUID medecin, String date) {
@@ -75,7 +75,7 @@ class AdministrationServiceTest {
         // e-mail seulement aux administrateurs qui ont une adresse
         assertThat(emails).hasSize(1);
         assertThat(emails.get(0)).startsWith("admin1@tabibi.doctor | Ndawik — Nouvelle candidature médecin |")
-                .contains("Dr Nadia Bensalem").contains("https://tabibi.doctor/admin/candidatures");
+                .contains("Dr Nadia Bensalem").contains("https://ndawik.com/admin/candidatures").doesNotContain("https://tabibi.doctor");
 
         for (UUID admin : List.of(admin1, admin2)) {
             assertThat(notificationsDe(admin)).hasSize(1);
@@ -161,6 +161,30 @@ class AdministrationServiceTest {
     }
 
     @Test
+    void validation_et_refus_sont_notifies_en_arabe_si_le_medecin_est_arabophone() {
+        var profils = new dz.tabibi.backend.profil.adapter.EnMemoireProfilRepository();
+        profils.enregistrer(new dz.tabibi.backend.profil.domain.Profil(MEDECIN, "Nadia", "0550000000",
+                null, null, "ar", Instant.now()));
+        service.setProfils(profils);
+        CandidatureMedecin c = service.deposer(MEDECIN, DEMANDE);
+
+        service.valider(c.id());
+
+        assertThat(notificationsDe(MEDECIN).get(0).sujet()).isEqualTo("تم قبول الطلب");
+        assertThat(notificationsDe(MEDECIN).get(0).message()).contains("نداويك").doesNotContain("Candidature");
+
+        UUID autre = UUID.randomUUID();
+        profils.enregistrer(new dz.tabibi.backend.profil.domain.Profil(autre, "Karim", "0550000001",
+                null, null, "ar", Instant.now()));
+        CandidatureMedecin c2 = service.deposer(autre, DEMANDE);
+
+        service.refuser(c2.id(), "رقم غير مقروء");
+
+        assertThat(notificationsDe(autre).get(0).sujet()).isEqualTo("تم رفض الطلب");
+        assertThat(notificationsDe(autre).get(0).message()).contains("رقم غير مقروء");
+    }
+
+    @Test
     void valider_complete_les_libelles_absents_par_les_codes() {
         CandidatureMedecin c = service.deposer(MEDECIN,
                 new DemandeCandidature("Dr Nadia Bensalem", "cardiologue", null, "16", null, null, "16-12345", null));
@@ -238,8 +262,21 @@ class AdministrationServiceTest {
         avis.enregistrer(dz.tabibi.backend.avis.domain.Avis.deposer(UUID.randomUUID(), UUID.randomUUID(), MEDECIN, 5, null,
                 Instant.parse("2026-01-11T09:00:00Z")));
 
+        dz.tabibi.backend.demandes.domain.DemandePraticienRepository demandes =
+                new dz.tabibi.backend.demandes.adapter.EnMemoireDemandePraticienRepository();
+        service.setDemandesPraticien(demandes);
+        Instant t = Instant.parse("2026-01-10T09:00:00Z");
+        demandes.enregistrer(dz.tabibi.backend.demandes.domain.DemandePraticien.creer(UUID.randomUUID(), "Dr A", "cardiologue",
+                "16", null, "16-1", "0550000000", null, null, null, t));
+        demandes.enregistrer(dz.tabibi.backend.demandes.domain.DemandePraticien.creer(UUID.randomUUID(), "Dr B", "cardiologue",
+                "16", null, "16-2", "0550000001", null, null, null, t));
+        demandes.enregistrer(dz.tabibi.backend.demandes.domain.DemandePraticien.creer(UUID.randomUUID(), "Dr C", "cardiologue",
+                "16", null, "16-3", "0550000002", null, null, null, t)
+                .clôturee(dz.tabibi.backend.demandes.domain.StatutDemande.TRAITEE, t));
+
         StatistiquesAdministration stats = service.statistiques();
         assertThat(stats.avisSignales()).isEqualTo(1);
+        assertThat(stats.demandesNouvelles()).isEqualTo(2);
 
         assertThat(stats.candidaturesEnAttente()).isEqualTo(2);
         assertThat(stats.candidaturesValidees()).isEqualTo(1);
@@ -342,6 +379,18 @@ class AdministrationServiceTest {
         assertThat(medecins.parId(MEDECIN)).isPresent();
         assertThat(comptesMedecins).contains(MEDECIN);
         assertThatThrownBy(() -> service.retablir(MEDECIN)).isInstanceOf(TransitionInvalideException.class);
+    }
+
+    @Test
+    void est_suspendu_seulement_si_validee_et_fiche_retiree() {
+        var c = service.deposer(MEDECIN, DEMANDE);
+        assertThat(service.estSuspendu(c)).isFalse();
+        var validee = service.valider(c.id());
+        assertThat(service.estSuspendu(validee)).isFalse();
+        service.suspendre(MEDECIN, "motif");
+        assertThat(service.estSuspendu(service.maCandidature(MEDECIN))).isTrue();
+        service.retablir(MEDECIN);
+        assertThat(service.estSuspendu(service.maCandidature(MEDECIN))).isFalse();
     }
 
     @Test

@@ -12,6 +12,7 @@ import dz.tabibi.backend.creneaux.domain.CreneauIntrouvableException;
 import dz.tabibi.backend.creneaux.domain.CreneauInvalideException;
 import dz.tabibi.backend.creneaux.domain.CreneauRepository;
 import dz.tabibi.backend.listeattente.domain.AlerteCreneau;
+import dz.tabibi.backend.notifications.domain.Messages;
 import dz.tabibi.backend.notifications.domain.Notifieur;
 import dz.tabibi.backend.profil.domain.ProfilRepository;
 import dz.tabibi.backend.rappels.domain.EnvoiSms;
@@ -25,7 +26,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -120,7 +124,10 @@ public class RendezVousService {
             throw new dz.tabibi.backend.creneaux.domain.CreneauInvalideException(
                     "Vous ne pouvez pas réserver un rendez-vous avec vous-même.");
         }
-        verifierPasDeRendezVousAVenir(patientId, creneau.medecinId());
+        // Verrou par patient : les controles ci-dessous et l'insertion ne peuvent pas se croiser avec une autre
+        // reservation du meme patient.
+        repository.verrouillerPatient(patientId);
+        verifierPasDeRendezVousAVenir(patientId, creneau, null);
         // Prise atomique (UPDATE ... where disponible = true) : de deux reservations simultanees, une seule passe.
         // L'index unique partiel sur rendez_vous(creneau_id) (rendez-vous non annules) garde la base coherente.
         if (!creneaux.reserverSiDisponible(creneau.id())) {
@@ -200,17 +207,32 @@ public class RendezVousService {
         return telephoniques.size();
     }
 
+    /** Duree supposee d'un rendez-vous dont le creneau n'est plus connu. */
+    private static final int DUREE_PAR_DEFAUT_MINUTES = 30;
+
     /**
-     * Un patient ne garde qu'un rendez-vous a venir par medecin : il ne peut pas bloquer tout l'agenda.
-     * @throws CreneauDejaReserveException s'il a deja un rendez-vous confirme a venir avec ce medecin.
+     * Un patient ne garde qu'un rendez-vous a venir par medecin (il ne peut pas bloquer tout l'agenda) et ne peut
+     * pas reserver deux rendez-vous qui se chevauchent, medecins confondus.
+     * @throws CreneauDejaReserveException dans l'un des deux cas.
      */
-    private void verifierPasDeRendezVousAVenir(UUID patientId, UUID medecinId) {
+    private void verifierPasDeRendezVousAVenir(UUID patientId, Creneau voulu, UUID rdvIgnoreId) {
         Instant maintenant = Instant.now();
-        boolean dejaUn = repository.parPatient(patientId).stream()
-                .anyMatch(r -> r.estAvec(medecinId) && r.statut() == StatutRdv.CONFIRME && r.debut().isAfter(maintenant));
-        if (dejaUn) {
-            throw new CreneauDejaReserveException(
-                    "Vous avez déjà un rendez-vous à venir avec ce médecin : annulez-le pour en choisir un autre.");
+        Instant fin = voulu.debut().plus(Duration.ofMinutes(voulu.dureeMinutes()));
+        for (RendezVous r : repository.parPatient(patientId)) {
+            if (r.id().equals(rdvIgnoreId) || r.statut() != StatutRdv.CONFIRME || !r.debut().isAfter(maintenant)) {
+                continue;
+            }
+            if (r.estAvec(voulu.medecinId())) {
+                throw new CreneauDejaReserveException(
+                        "Vous avez déjà un rendez-vous à venir avec ce médecin : annulez-le pour en choisir un autre.");
+            }
+            int duree = r.creneauId() == null ? DUREE_PAR_DEFAUT_MINUTES
+                    : creneaux.parId(r.creneauId()).map(Creneau::dureeMinutes).orElse(DUREE_PAR_DEFAUT_MINUTES);
+            Instant finExistant = r.debut().plus(Duration.ofMinutes(duree));
+            if (voulu.debut().isBefore(finExistant) && r.debut().isBefore(fin)) {
+                throw new CreneauDejaReserveException(
+                        "Ce créneau chevauche un autre de vos rendez-vous : annulez-le ou choisissez un autre horaire.");
+            }
         }
     }
 
@@ -245,10 +267,9 @@ public class RendezVousService {
         rdv.annuler();
         libererCreneau(rdv);
         RendezVous annule = repository.enregistrer(rdv);
-        String message = "Le rendez-vous du " + FormatDate.lisible(annule.debut()) + " a été annulé par le patient.";
-        notifieur.notifier(annule.medecinId(), "Rendez-vous annulé", message, "/medecin/agenda");
-        secretairesDe(annule.medecinId()).forEach(s ->
-                notifieur.notifier(s, "Rendez-vous annulé", message, "/secretaire"));
+        notifierCabinet(annule.medecinId(), "/medecin/agenda", "/secretaire",
+                Messages::annuleParPatientSujet, langue -> Messages.annuleParPatientMessage(
+                        langue, FormatDate.lisible(annule.debut(), langue)));
         return annule;
     }
 
@@ -301,7 +322,7 @@ public class RendezVousService {
             }
             RendezVous annule = repository.enregistrer(rdv);
             if (annule.patientId() != null) {
-                notifierAnnulationParCabinet(annule);
+                notifierAnnulationMedecinIndisponible(annule);
             }
         }
         creneaux.supprimerLibresDuMedecin(medecinId);
@@ -353,13 +374,14 @@ public class RendezVousService {
         rdv.marquerAbsent();
         RendezVous absent = repository.enregistrer(rdv);
         if (absent.patientId() != null) {
-            notifieur.notifier(absent.patientId(), "Rendez-vous manqué",
-                    "Vous n'êtes pas venu à votre rendez-vous du " + FormatDate.lisible(absent.debut())
-                            + ". Pensez à annuler à l'avance pour libérer la place.", "/mes-rendez-vous");
+            String langue = Messages.langueDe(profils, absent.patientId());
+            notifieur.notifier(absent.patientId(), Messages.absentSujet(langue),
+                    Messages.absentMessage(langue, FormatDate.lisible(absent.debut(), langue)), "/mes-rendez-vous");
         }
         if (!medecinId.equals(auteurId)) {
-            notifieur.notifier(medecinId, "Patient absent",
-                    "Votre secrétaire a marqué absent le patient du rendez-vous du " + FormatDate.lisible(absent.debut()) + ".",
+            String langueMedecin = Messages.langueDe(profils, medecinId);
+            notifieur.notifier(medecinId, Messages.patientAbsentSujet(langueMedecin),
+                    Messages.patientAbsentMessage(langueMedecin, FormatDate.lisible(absent.debut(), langueMedecin)),
                     "/medecin/agenda");
         }
         return absent;
@@ -406,8 +428,10 @@ public class RendezVousService {
             notifierAnnulationParCabinet(annule);
         }
         if (!medecinId.equals(auteurId)) {
-            notifieur.notifier(medecinId, "Rendez-vous annulé par votre secrétaire",
-                    "Votre secrétaire a annulé le rendez-vous du " + FormatDate.lisible(annule.debut()) + ".", "/medecin/agenda");
+            String langueMedecin = Messages.langueDe(profils, medecinId);
+            notifieur.notifier(medecinId, Messages.annuleParSecretaireSujet(langueMedecin),
+                    Messages.annuleParSecretaireMessage(langueMedecin, FormatDate.lisible(annule.debut(), langueMedecin)),
+                    "/medecin/agenda");
         }
         return annule;
     }
@@ -429,10 +453,9 @@ public class RendezVousService {
             throw new AccesRefuseException("Ce rendez-vous ne vous appartient pas.");
         }
         RendezVous nouveau = deplacerRdv(rdv, nouveauCreneauId);
-        String message = "Un patient a déplacé son rendez-vous du " + FormatDate.lisible(rdv.debut())
-                + " au " + FormatDate.lisible(nouveau.debut()) + ".";
-        notifieur.notifier(nouveau.medecinId(), "Rendez-vous déplacé", message, "/medecin/agenda");
-        secretairesDe(nouveau.medecinId()).forEach(s -> notifieur.notifier(s, "Rendez-vous déplacé", message, "/secretaire"));
+        notifierCabinet(nouveau.medecinId(), "/medecin/agenda", "/secretaire",
+                Messages::deplaceParPatientSujet, langue -> Messages.deplaceParPatientMessage(
+                        langue, FormatDate.lisible(rdv.debut(), langue), FormatDate.lisible(nouveau.debut(), langue)));
         return nouveau;
     }
 
@@ -450,16 +473,18 @@ public class RendezVousService {
         }
         RendezVous nouveau = deplacerRdv(rdv, nouveauCreneauId);
         if (nouveau.patientId() != null) {
-            String texte = "Votre rendez-vous du " + FormatDate.lisible(rdv.debut()) + " a été déplacé par le cabinet au "
-                    + FormatDate.lisible(nouveau.debut()) + ".";
-            notifieur.notifier(nouveau.patientId(), "Rendez-vous déplacé", texte, "/mes-rendez-vous");
-            smsPatient(nouveau, "Ndawik : votre rendez-vous du " + FormatDate.lisible(rdv.debut())
-                    + " a ete deplace au " + FormatDate.lisible(nouveau.debut()) + ".");
+            String langue = Messages.langueDe(profils, nouveau.patientId());
+            String ancienne = FormatDate.lisible(rdv.debut(), langue);
+            String nouvelle = FormatDate.lisible(nouveau.debut(), langue);
+            notifieur.notifier(nouveau.patientId(), Messages.deplaceCabinetSujet(langue),
+                    Messages.deplaceCabinetMessage(langue, ancienne, nouvelle), "/mes-rendez-vous");
+            smsPatient(nouveau, Messages.deplaceCabinetSms(langue, ancienne, nouvelle));
         }
         if (!medecinId.equals(auteurId)) {
-            notifieur.notifier(medecinId, "Rendez-vous déplacé par votre secrétaire",
-                    "Votre secrétaire a déplacé le rendez-vous du " + FormatDate.lisible(rdv.debut()) + " au "
-                            + FormatDate.lisible(nouveau.debut()) + ".", "/medecin/agenda");
+            String langueMedecin = Messages.langueDe(profils, medecinId);
+            notifieur.notifier(medecinId, Messages.deplaceParSecretaireSujet(langueMedecin),
+                    Messages.deplaceParSecretaireMessage(langueMedecin, FormatDate.lisible(rdv.debut(), langueMedecin),
+                            FormatDate.lisible(nouveau.debut(), langueMedecin)), "/medecin/agenda");
         }
         return nouveau;
     }
@@ -468,7 +493,7 @@ public class RendezVousService {
     private RendezVous deplacerRdv(RendezVous rdv, UUID nouveauCreneauId) {
         if (rdv.statut() != StatutRdv.CONFIRME) {
             throw new TransitionInvalideException(
-                    "Seul un rendez-vous confirmé peut être déplacé (statut actuel : " + rdv.statut() + ").");
+                    "Seul un rendez-vous confirmé peut être déplacé (statut actuel : " + rdv.statut().libelle() + ").");
         }
         if (!rdv.debut().isAfter(Instant.now())) {
             throw new TransitionInvalideException("Ce rendez-vous est déjà passé : il ne peut plus être déplacé.");
@@ -488,6 +513,12 @@ public class RendezVousService {
         if (!creneau.disponible() || !creneau.debut().isAfter(Instant.now())) {
             throw new CreneauDejaReserveException("Ce créneau n'est plus disponible.");
         }
+        // Memes regles de chevauchement que la reservation (hors le rendez-vous deplace). Pas de controle pour un
+        // rendez-vous pris par telephone (aucun compte patient).
+        if (rdv.patientId() != null) {
+            repository.verrouillerPatient(rdv.patientId());
+            verifierPasDeRendezVousAVenir(rdv.patientId(), creneau, rdv.id());
+        }
         // Meme prise atomique que la reservation : de deux demandes simultanees, une seule passe. Si elle echoue,
         // l'exception annule la transaction : l'ancien rendez-vous n'est pas touche.
         if (!creneaux.reserverSiDisponible(creneau.id())) {
@@ -503,27 +534,60 @@ public class RendezVousService {
     }
 
     /** Previent le patient (appli + SMS) que le cabinet a annule son rendez-vous. */
+    /** Prévient le médecin et ses secrétaires, chacun dans la langue de son profil. */
+    private void notifierCabinet(UUID medecinId, String lienMedecin, String lienSecretaire,
+                                 java.util.function.Function<String, String> sujet,
+                                 java.util.function.Function<String, String> message) {
+        String langueMedecin = Messages.langueDe(profils, medecinId);
+        notifieur.notifier(medecinId, sujet.apply(langueMedecin), message.apply(langueMedecin), lienMedecin);
+        secretairesDe(medecinId).forEach(s -> {
+            String langue = Messages.langueDe(profils, s);
+            notifieur.notifier(s, sujet.apply(langue), message.apply(langue), lienSecretaire);
+        });
+    }
+
     private void notifierAnnulationParCabinet(RendezVous annule) {
-        notifieur.notifier(annule.patientId(), "Rendez-vous annulé par le cabinet",
-                "Votre rendez-vous du " + FormatDate.lisible(annule.debut())
-                        + " a été annulé par le cabinet. Vous pouvez réserver un autre créneau.", "/medecins/" + annule.medecinId());
-        smsAnnulationParCabinet(annule);
+        String langue = Messages.langueDe(profils, annule.patientId());
+        String date = FormatDate.lisible(annule.debut(), langue);
+        notifieur.notifier(annule.patientId(), Messages.annuleCabinetSujet(langue),
+                Messages.annuleCabinetMessage(langue, date), "/medecins/" + annule.medecinId());
+        smsPatient(annule, Messages.annuleCabinetSms(langue, date));
     }
 
     /**
-     * SMS court (sans accents : un seul segment) au numero verifie du compte du patient. Un echec (numero
-     * absent, passerelle) n'empeche jamais l'annulation ni la notification dans l'appli.
+     * Previent le patient (appli + SMS) que son medecin n'est plus disponible (compte supprime ou suspendu) : sa fiche
+     * est retiree, donc ni lien vers la fiche ni invitation a reprendre un creneau chez lui ; renvoi vers la recherche.
      */
-    private void smsAnnulationParCabinet(RendezVous rdv) {
-        smsPatient(rdv, "Ndawik : votre rendez-vous du " + FormatDate.lisible(rdv.debut())
-                + " a ete annule par le cabinet. Reprenez un creneau sur tabibi.doctor");
+    private void notifierAnnulationMedecinIndisponible(RendezVous annule) {
+        String langue = Messages.langueDe(profils, annule.patientId());
+        String date = FormatDate.lisible(annule.debut(), langue);
+        notifieur.notifier(annule.patientId(), Messages.medecinIndisponibleSujet(langue),
+                Messages.medecinIndisponibleMessage(langue, date), "/");
+        smsPatient(annule, Messages.medecinIndisponibleSms(langue, date));
     }
 
-    /** SMS au numero verifie du compte du patient du rendez-vous ; un echec n'empeche jamais l'operation. */
+    /**
+     * SMS au numero verifie du compte du patient du rendez-vous ; un echec n'empeche jamais l'operation.
+     * Dans une transaction, l'envoi attend la validation (un SMS ne s'annule pas) : si la transaction est
+     * annulee (ex. suppression Keycloak refusee), aucun SMS ne part.
+     */
     private void smsPatient(RendezVous rdv, String texte) {
         if (sms == null || comptes == null || !sms.disponible()) {
             return;
         }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    envoyerSmsPatient(rdv, texte);
+                }
+            });
+        } else {
+            envoyerSmsPatient(rdv, texte);
+        }
+    }
+
+    private void envoyerSmsPatient(RendezVous rdv, String texte) {
         try {
             String tel = comptes.infos(rdv.patientId()).map(ComptesUtilisateurs.InfosCompte::telephone)
                     .map(EnvoiSms::normaliser).orElse(null);
@@ -540,8 +604,10 @@ public class RendezVousService {
      * Confirmation de reservation par SMS (numero du compte, sinon du profil) et par e-mail. Un echec
      * n'empeche jamais la reservation.
      */
-    private void confirmationHorsApplication(RendezVous rdv, String date) {
+    private void confirmationHorsApplication(RendezVous rdv) {
         try {
+            String languePatient = Messages.langueDe(profils, rdv.patientId());
+            String date = FormatDate.lisible(rdv.debut(), languePatient);
             var compte = comptes != null ? comptes.infos(rdv.patientId()) : java.util.Optional.<ComptesUtilisateurs.InfosCompte>empty();
             if (sms != null && sms.disponible()) {
                 String tel = compte.map(ComptesUtilisateurs.InfosCompte::telephone).map(EnvoiSms::normaliser).orElse(null);
@@ -550,13 +616,13 @@ public class RendezVousService {
                             .map(EnvoiSms::normaliser).orElse(null);
                 }
                 if (tel != null) {
-                    sms.envoyer(tel, "Ndawik : votre rendez-vous du " + date + " est confirme. Pour annuler : tabibi.doctor/mes-rendez-vous");
+                    sms.envoyer(tel, Messages.confirmationSms(languePatient, date));
                 }
             }
             String email = compte.map(ComptesUtilisateurs.InfosCompte::email).filter(e -> e != null && !e.isBlank()).orElse(null);
             if (courriel != null && courriel.disponible() && email != null) {
-                courriel.envoyer(email, "Ndawik : rendez-vous confirmé",
-                        "Votre rendez-vous du " + date + " est confirmé.\nPour l'annuler : tabibi.doctor/mes-rendez-vous");
+                courriel.envoyer(email, Messages.confirmationCourrielSujet(languePatient),
+                        Messages.confirmationCourrielCorps(languePatient, date));
             }
         } catch (RuntimeException e) {
             log.warn("Confirmation hors application non envoyee pour le rendez-vous {} : {}", rdv.id(), e.getMessage());
@@ -588,13 +654,17 @@ public class RendezVousService {
 
     /** Previent le patient (confirmation) et le medecin (nouveau rendez-vous dans son agenda). */
     private void notifierReservation(RendezVous rdv) {
-        String date = FormatDate.lisible(rdv.debut());
-        notifieur.notifier(rdv.patientId(), "Rendez-vous confirmé",
-                "Votre rendez-vous du " + date + " est confirmé.", "/mes-rendez-vous");
-        confirmationHorsApplication(rdv, date);
-        String message = "Un patient a réservé un rendez-vous le " + date + ".";
-        notifieur.notifier(rdv.medecinId(), "Nouveau rendez-vous", message, "/medecin/agenda");
-        secretairesDe(rdv.medecinId()).forEach(s ->
-                notifieur.notifier(s, "Nouveau rendez-vous", message, "/secretaire"));
+        String languePatient = Messages.langueDe(profils, rdv.patientId());
+        notifieur.notifier(rdv.patientId(), Messages.confirmationSujet(languePatient),
+                Messages.confirmationMessage(languePatient, FormatDate.lisible(rdv.debut(), languePatient)), "/mes-rendez-vous");
+        confirmationHorsApplication(rdv);
+        String langueMedecin = Messages.langueDe(profils, rdv.medecinId());
+        notifieur.notifier(rdv.medecinId(), Messages.nouveauRdvSujet(langueMedecin),
+                Messages.nouveauRdvMessage(langueMedecin, FormatDate.lisible(rdv.debut(), langueMedecin)), "/medecin/agenda");
+        secretairesDe(rdv.medecinId()).forEach(s -> {
+            String langueSecretaire = Messages.langueDe(profils, s);
+            notifieur.notifier(s, Messages.nouveauRdvSujet(langueSecretaire),
+                    Messages.nouveauRdvMessage(langueSecretaire, FormatDate.lisible(rdv.debut(), langueSecretaire)), "/secretaire");
+        });
     }
 }

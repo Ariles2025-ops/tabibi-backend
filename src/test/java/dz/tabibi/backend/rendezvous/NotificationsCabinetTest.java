@@ -106,8 +106,50 @@ class NotificationsCabinetTest {
 
         assertThat(sujetsPour(PATIENT)).containsExactly("Rendez-vous annulé par le cabinet");
         assertThat(sms.envois).hasSize(1);
-        assertThat(sms.envois.get(0)).startsWith("+213550123456 | Ndawik").contains("annule par le cabinet");
+        assertThat(sms.envois.get(0)).startsWith("+213550123456 | Ndawik").contains("annulé par le cabinet").contains("créneau").contains("ndawik.com").doesNotContain("tabibi.doctor");
         assertThat(sujetsPour(MEDECIN)).isEmpty();
+    }
+
+    @Test
+    void l_annulation_par_le_cabinet_est_en_arabe_pour_un_profil_arabe_notification_et_sms() {
+        var profils = new dz.tabibi.backend.profil.adapter.EnMemoireProfilRepository();
+        profils.enregistrer(new dz.tabibi.backend.profil.domain.Profil(PATIENT, "Amina", "0550123456", null, null, "ar", Instant.now()));
+        service.setProfils(profils);
+        RendezVous rdv = reserve();
+
+        service.annulerParCabinet(MEDECIN, rdv.id());
+
+        assertThat(sujetsPour(PATIENT)).containsExactly("تم إلغاء الموعد من طرف العيادة");
+        assertThat(sms.envois).hasSize(1);
+        assertThat(sms.envois.get(0)).contains("نداويك").doesNotContain("annulé");
+    }
+
+    @Test
+    void l_annulation_par_le_patient_est_en_arabe_pour_un_medecin_arabophone_et_en_francais_pour_la_secretaire() {
+        var profils = new dz.tabibi.backend.profil.adapter.EnMemoireProfilRepository();
+        profils.enregistrer(new dz.tabibi.backend.profil.domain.Profil(MEDECIN, "Dr Karim", null, null, null, "ar", Instant.now()));
+        service.setProfils(profils);
+        RendezVous rdv = reserve();
+
+        service.annuler(PATIENT, rdv.id());
+
+        assertThat(sujetsPour(MEDECIN)).containsExactly("تم إلغاء الموعد");
+        assertThat(appels.stream().filter(a -> a.destinataire().equals(MEDECIN)).findFirst().orElseThrow().message())
+                .contains("الساعة").doesNotContain("annulé");
+        assertThat(sujetsPour(SECRETAIRE)).containsExactly("Rendez-vous annulé");
+    }
+
+    @Test
+    void l_invitation_de_cabinet_est_en_arabe_pour_une_secretaire_arabophone() {
+        var profils = new dz.tabibi.backend.profil.adapter.EnMemoireProfilRepository();
+        profils.enregistrer(new dz.tabibi.backend.profil.domain.Profil(UUID.randomUUID(), "x", null, null, null, "ar", Instant.now()));
+        UUID nouvelle = UUID.randomUUID();
+        profils.enregistrer(new dz.tabibi.backend.profil.domain.Profil(nouvelle, "Sara", null, null, null, "ar", Instant.now()));
+        cabinet.setProfils(profils);
+
+        cabinet.rattacher(MEDECIN, nouvelle);
+
+        assertThat(sujetsPour(nouvelle)).containsExactly("دعوة للانضمام إلى عيادة");
     }
 
     @Test
@@ -123,13 +165,42 @@ class NotificationsCabinetTest {
     }
 
     @Test
+    void l_annulation_par_la_secretaire_est_en_arabe_pour_un_medecin_arabophone() {
+        var profils = new dz.tabibi.backend.profil.adapter.EnMemoireProfilRepository();
+        profils.enregistrer(new dz.tabibi.backend.profil.domain.Profil(MEDECIN, "Dr Karim", null, null, null, "ar", Instant.now()));
+        service.setProfils(profils);
+        RendezVous rdv = reserve();
+
+        cabinet.annulerPour(SECRETAIRE, rdv.id());
+
+        assertThat(sujetsPour(MEDECIN)).containsExactly("ألغت سكرتيرتك موعدًا");
+        assertThat(appels.stream().filter(a -> a.destinataire().equals(MEDECIN)).findFirst().orElseThrow().message())
+                .contains("الساعة").doesNotContain("secrétaire");
+    }
+
+    @Test
+    void le_deplacement_par_la_secretaire_est_en_arabe_pour_un_medecin_arabophone() {
+        var profils = new dz.tabibi.backend.profil.adapter.EnMemoireProfilRepository();
+        profils.enregistrer(new dz.tabibi.backend.profil.domain.Profil(MEDECIN, "Dr Karim", null, null, null, "ar", Instant.now()));
+        service.setProfils(profils);
+        RendezVous rdv = reserve();
+        Creneau autre = creneaux.enregistrer(new Creneau(UUID.randomUUID(), MEDECIN, Instant.now().plusSeconds(172_800), 20, true));
+
+        service.deplacerParCabinet(MEDECIN, rdv.id(), autre.id(), SECRETAIRE);
+
+        assertThat(sujetsPour(MEDECIN)).containsExactly("نقلت سكرتيرتك موعدًا");
+        assertThat(appels.stream().filter(a -> a.destinataire().equals(MEDECIN)).findFirst().orElseThrow().message())
+                .contains("الساعة").doesNotContain("secrétaire");
+    }
+
+    @Test
     void l_absence_marquee_par_la_secretaire_previent_le_medecin() {
         RendezVous passe = rdvs.enregistrer(new RendezVous(UUID.randomUUID(), PATIENT, MEDECIN,
                 Instant.now().minusSeconds(3600), StatutRdv.CONFIRME));
 
         cabinet.absentPour(SECRETAIRE, passe.id());
 
-        assertThat(sujetsPour(PATIENT)).containsExactly("Rendez-vous manqué");
+        assertThat(sujetsPour(PATIENT)).containsExactly("Absence au rendez-vous");
         assertThat(sujetsPour(MEDECIN)).containsExactly("Patient absent");
     }
 
@@ -157,7 +228,7 @@ class NotificationsCabinetTest {
         service.reserverCreneau(PATIENT, c.id());
 
         assertThat(sms.envois).hasSize(1);
-        assertThat(sms.envois.get(0)).startsWith("+213550123456 | Ndawik : votre rendez-vous du ").contains("est confirme");
+        assertThat(sms.envois.get(0)).startsWith("+213550123456 | Ndawik : votre rendez-vous du ").contains("est confirmé").contains("ndawik.com/mes-rendez-vous").doesNotContain("tabibi.doctor");
         assertThat(courriels).containsExactly("amina@exemple.dz | Ndawik : rendez-vous confirmé");
     }
 }

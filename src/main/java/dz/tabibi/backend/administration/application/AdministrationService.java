@@ -13,7 +13,10 @@ import dz.tabibi.backend.annuaire.domain.MedecinRepository;
 import dz.tabibi.backend.commun.domain.ComptesUtilisateurs;
 import dz.tabibi.backend.commun.domain.Courriel;
 import dz.tabibi.backend.commun.domain.TransitionInvalideException;
+import dz.tabibi.backend.notifications.domain.Messages;
 import dz.tabibi.backend.notifications.domain.Notifieur;
+import dz.tabibi.backend.profil.domain.ProfilRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,13 +37,24 @@ public class AdministrationService {
     private final MedecinRepository medecins;
     private final Notifieur notifieur;
     private final AttributionRoleMedecin roles;
+    private final String siteDomaine;
+
+    /** Profils : langue (FR/AR) du destinataire des notifications. */
+    private ProfilRepository profils;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setProfils(ProfilRepository profils) {
+        this.profils = profils;
+    }
 
     public AdministrationService(CandidatureRepository candidatures, MedecinRepository medecins, Notifieur notifieur,
-                                 AttributionRoleMedecin roles) {
+                                 AttributionRoleMedecin roles,
+                                 @Value("${SITE_DOMAINE:ndawik.com}") String siteDomaine) {
         this.candidatures = candidatures;
         this.medecins = medecins;
         this.notifieur = notifieur;
         this.roles = roles;
+        this.siteDomaine = siteDomaine;
     }
 
     /** E-mail aux administrateurs (en plus de la notification), si un serveur SMTP est configure. */
@@ -107,8 +121,9 @@ public class AdministrationService {
         if (comptes != null) {
             comptes.retirerRole(medecinId, "MEDECIN");
         }
-        notifieur.notifier(medecinId, "Compte suspendu",
-                "Votre compte médecin Ndawik a été suspendu. Motif : " + motif.strip(), "/medecin/candidature");
+        String langue = Messages.langueDe(profils, medecinId);
+        notifieur.notifier(medecinId, Messages.compteSuspenduSujet(langue),
+                Messages.compteSuspenduMessage(langue, motif.strip()), "/medecin/candidature");
         log.info("Medecin {} suspendu ({} rendez-vous annules). Motif : {}", medecinId, annules, motif.strip());
         return annules;
     }
@@ -125,9 +140,9 @@ public class AdministrationService {
         }
         medecins.enregistrer(fichePublique(validee));
         roles.accorder(medecinId);
-        notifieur.notifier(medecinId, "Compte rétabli",
-                "Votre compte médecin Ndawik est rétabli. Reconnectez-vous pour ouvrir votre espace médecin.",
-                "/medecin/agenda");
+        String langue = Messages.langueDe(profils, medecinId);
+        notifieur.notifier(medecinId, Messages.compteRetabliSujet(langue),
+                Messages.compteRetabliMessage(langue), "/medecin/agenda");
         log.info("Medecin {} retabli.", medecinId);
     }
 
@@ -174,7 +189,7 @@ public class AdministrationService {
                         .ifPresent(email -> {
                             try {
                                 courriel.envoyer(email, "Ndawik — " + quoi, message
-                                        + "\n\nÀ examiner ici : https://tabibi.doctor/admin/candidatures");
+                                        + "\n\nÀ examiner ici : https://" + siteDomaine + "/admin/candidatures");
                             } catch (RuntimeException e) {
                                 org.slf4j.LoggerFactory.getLogger(AdministrationService.class)
                                         .warn("E-mail d'alerte candidature non envoyé : {}", e.getMessage());
@@ -201,6 +216,11 @@ public class AdministrationService {
     public CandidatureMedecin maCandidature(UUID medecinId) {
         return candidatures.derniereDuMedecin(medecinId)
                 .orElseThrow(CandidatureIntrouvableException::aucuneDeposee);
+    }
+
+    /** Vrai si la candidature est validee mais que la fiche du medecin n'est plus dans l'annuaire (suspendu). */
+    public boolean estSuspendu(CandidatureMedecin c) {
+        return c.statut() == StatutCandidature.VALIDEE && medecins.parId(c.medecinId()).isEmpty();
     }
 
     /** Candidatures, eventuellement filtrees par statut, de la plus ancienne a la plus recente. */
@@ -231,9 +251,9 @@ public class AdministrationService {
         }
         medecins.enregistrer(fichePublique(validee));
         roles.accorder(validee.medecinId());
-        notifieur.notifier(validee.medecinId(), "Candidature validée",
-                "Votre candidature a été validée : vous figurez désormais sur la plateforme Ndawik. "
-                        + "Reconnectez-vous pour ouvrir votre espace médecin.", "/medecin/agenda");
+        String langue = Messages.langueDe(profils, validee.medecinId());
+        notifieur.notifier(validee.medecinId(), Messages.candidatureValideeSujet(langue),
+                Messages.candidatureValideeMessage(langue), "/medecin/agenda");
         return validee;
     }
 
@@ -246,8 +266,9 @@ public class AdministrationService {
     @Transactional
     public CandidatureMedecin refuser(UUID candidatureId, String motif) {
         CandidatureMedecin refusee = candidatures.enregistrer(charger(candidatureId).refuser(motif, Instant.now()));
-        notifieur.notifier(refusee.medecinId(), "Candidature refusée",
-                "Votre candidature a été refusée. Motif : " + refusee.motifRefus(), "/medecin/candidature");
+        String langue = Messages.langueDe(profils, refusee.medecinId());
+        notifieur.notifier(refusee.medecinId(), Messages.candidatureRefuseeSujet(langue),
+                Messages.candidatureRefuseeMessage(langue, refusee.motifRefus()), "/medecin/candidature");
         return refusee;
     }
 
@@ -256,7 +277,17 @@ public class AdministrationService {
                 candidatures.compter(StatutCandidature.EN_ATTENTE),
                 candidatures.compter(StatutCandidature.VALIDEE),
                 candidatures.compter(StatutCandidature.REFUSEE),
-                avis == null ? 0 : avis.parStatut(dz.tabibi.backend.avis.domain.StatutAvis.SIGNALE).size());
+                avis == null ? 0 : avis.parStatut(dz.tabibi.backend.avis.domain.StatutAvis.SIGNALE).size(),
+                demandesPraticien == null ? 0
+                        : demandesPraticien.lister(Optional.of(dz.tabibi.backend.demandes.domain.StatutDemande.NOUVELLE)).size());
+    }
+
+    /** Demandes praticien : sert a compter les demandes nouvelles a traiter. */
+    private dz.tabibi.backend.demandes.domain.DemandePraticienRepository demandesPraticien;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDemandesPraticien(dz.tabibi.backend.demandes.domain.DemandePraticienRepository demandesPraticien) {
+        this.demandesPraticien = demandesPraticien;
     }
 
     private CandidatureMedecin charger(UUID candidatureId) {

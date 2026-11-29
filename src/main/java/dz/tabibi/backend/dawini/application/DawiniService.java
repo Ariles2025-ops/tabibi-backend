@@ -11,7 +11,10 @@ import dz.tabibi.backend.dawini.domain.DemandeReponse;
 import dz.tabibi.backend.dawini.domain.ReponseInvalideException;
 import dz.tabibi.backend.dawini.domain.ReponsePharmacie;
 import dz.tabibi.backend.dawini.domain.ReponseRepository;
+import dz.tabibi.backend.notifications.domain.Messages;
 import dz.tabibi.backend.notifications.domain.Notifieur;
+import dz.tabibi.backend.profil.domain.ProfilRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +33,14 @@ public class DawiniService {
     private final BesoinRepository besoins;
     private final ReponseRepository reponses;
     private final Notifieur notifieur;
+
+    /** Profils : langue du patient pour sa notification (francais si absent). */
+    private ProfilRepository profils;
+
+    @Autowired(required = false)
+    public void setProfils(ProfilRepository profils) {
+        this.profils = profils;
+    }
 
     public DawiniService(BesoinRepository besoins, ReponseRepository reponses, Notifieur notifieur) {
         this.besoins = besoins;
@@ -97,15 +108,16 @@ public class DawiniService {
     public ReponsePharmacie repondre(UUID pharmacieId, UUID besoinId, DemandeReponse demande) {
         BesoinMedicament besoin = charger(besoinId);
         if (!besoin.estOuvert()) {
-            throw new TransitionInvalideException("Ce besoin est clôturé : il n'accepte plus de réponse.");
+            throw new TransitionInvalideException("Cette demande est clôturée : elle n'accepte plus de réponse.");
         }
         if (reponses.parBesoinEtPharmacie(besoinId, pharmacieId).isPresent()) {
-            throw new TransitionInvalideException("Votre pharmacie a déjà répondu à ce besoin.");
+            throw new TransitionInvalideException("Votre pharmacie a déjà répondu à cette demande.");
         }
         ReponsePharmacie reponse = reponses.enregistrer(
                 ReponsePharmacie.repondre(besoin.id(), pharmacieId, demande, Instant.now()));
-        notifieur.notifier(besoin.patientId(), "Réponse d'une pharmacie",
-                "Une pharmacie a répondu à votre demande de médicament.", "/dawini/" + besoin.id());
+        String langue = Messages.langueDe(profils, besoin.patientId());
+        notifieur.notifier(besoin.patientId(), Messages.reponsePharmacieSujet(langue),
+                Messages.reponsePharmacieMessage(langue), "/dawini/" + besoin.id());
         return reponse;
     }
 
@@ -138,7 +150,7 @@ public class DawiniService {
     private BesoinMedicament chargerPourLePatient(UUID patientId, UUID besoinId) {
         BesoinMedicament besoin = charger(besoinId);
         if (!besoin.estDe(patientId)) {
-            throw new AccesRefuseException("Ce besoin ne vous appartient pas.");
+            throw new AccesRefuseException("Cette demande ne vous appartient pas.");
         }
         return besoin;
     }

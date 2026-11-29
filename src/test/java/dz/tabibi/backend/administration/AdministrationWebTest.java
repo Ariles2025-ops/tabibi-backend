@@ -148,6 +148,17 @@ class AdministrationWebTest {
     }
 
     @Test
+    void ma_candidature_indique_si_le_medecin_est_suspendu() throws Exception {
+        CandidatureMedecin c = candidature().valider(Instant.parse("2026-09-19T10:00:00Z"));
+        when(service.maCandidature(MEDECIN)).thenReturn(c);
+        when(service.estSuspendu(c)).thenReturn(true);
+
+        mvc.perform(get("/api/medecin/candidature").with(medecin()))
+           .andExpect(status().isOk())
+           .andExpect(jsonPath("$.suspendu").value(true));
+    }
+
+    @Test
     void ma_candidature_sans_depot_repond_404() throws Exception {
         when(service.maCandidature(any())).thenThrow(CandidatureIntrouvableException.aucuneDeposee());
 
@@ -215,6 +226,27 @@ class AdministrationWebTest {
     }
 
     @Test
+    void liste_admin_indique_si_le_medecin_est_suspendu() throws Exception {
+        CandidatureMedecin c = candidature().valider(Instant.parse("2026-09-19T10:00:00Z"));
+        when(service.lister(any())).thenReturn(List.of(c));
+        when(service.estSuspendu(c)).thenReturn(true);
+
+        mvc.perform(get("/api/admin/candidatures").with(admin()))
+           .andExpect(status().isOk())
+           .andExpect(jsonPath("$[0].suspendu").value(true));
+    }
+
+    @Test
+    void liste_admin_indique_un_medecin_non_suspendu() throws Exception {
+        CandidatureMedecin c = candidature().valider(Instant.parse("2026-09-19T10:00:00Z"));
+        when(service.lister(any())).thenReturn(List.of(c));
+
+        mvc.perform(get("/api/admin/candidatures").with(admin()))
+           .andExpect(status().isOk())
+           .andExpect(jsonPath("$[0].suspendu").value(false));
+    }
+
+    @Test
     void valider_par_l_admin_repond_200() throws Exception {
         CandidatureMedecin validee = candidature().valider(Instant.parse("2026-09-19T10:00:00Z"));
         when(service.valider(validee.id())).thenReturn(validee);
@@ -277,12 +309,13 @@ class AdministrationWebTest {
 
     @Test
     void statistiques_accessibles_a_l_admin() throws Exception {
-        when(service.statistiques()).thenReturn(new StatistiquesAdministration(3, 5, 1, 2));
+        when(service.statistiques()).thenReturn(new StatistiquesAdministration(3, 5, 1, 2, 4));
 
         mvc.perform(get("/api/admin/statistiques").with(admin()))
            .andExpect(status().isOk())
            .andExpect(jsonPath("$.candidaturesEnAttente").value(3))
            .andExpect(jsonPath("$.avisSignales").value(2))
+           .andExpect(jsonPath("$.demandesNouvelles").value(4))
            .andExpect(jsonPath("$.candidaturesValidees").value(5))
            .andExpect(jsonPath("$.candidaturesRefusees").value(1));
     }

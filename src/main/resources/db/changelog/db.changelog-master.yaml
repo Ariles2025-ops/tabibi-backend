@@ -57,3 +57,11 @@ databaseChangeLog:
       file: db/changelog/028-creneau-unique.yaml
   - include:
       file: db/changelog/029-ville-slug.yaml
+  - include:
+      file: db/changelog/030-rappel-sms-echecs.yaml
+  - include:
+      file: db/changelog/031-conversation-fermee.yaml
+  - include:
+      file: db/changelog/032-demande-praticien.yaml
+  - include:
+      file: db/changelog/033-appareil.yaml

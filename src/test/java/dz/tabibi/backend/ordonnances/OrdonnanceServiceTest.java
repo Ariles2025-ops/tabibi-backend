@@ -199,6 +199,17 @@ class OrdonnanceServiceTest {
     }
 
     @Test
+    void refuse_un_motif_d_annulation_de_plus_de_300_caracteres() {
+        Ordonnance o = new Ordonnance(UUID.randomUUID(), MEDECIN, PATIENT, null, LIGNES,
+                Instant.parse("2026-01-10T09:00:00Z"), "CCCCCCC3", StatutOrdonnance.EMISE);
+
+        assertThatThrownBy(() -> o.annuler("x".repeat(301)))
+                .isInstanceOf(OrdonnanceInvalideException.class)
+                .hasMessage("Le motif ne peut pas dépasser 300 caractères.");
+        assertThat(o.annuler("x".repeat(300)).motifAnnulation()).hasSize(300);
+    }
+
+    @Test
     void verifier_un_code_inconnu_est_introuvable() {
         assertThatThrownBy(() -> service.verifier("ZZZZZZZZ"))
                 .isInstanceOf(OrdonnanceIntrouvableException.class);
@@ -217,5 +228,19 @@ class OrdonnanceServiceTest {
         assertThatThrownBy(() -> service.emettre(MEDECIN, autrePatient, null, LIGNES))
                 .isInstanceOf(dz.tabibi.backend.commun.domain.AccesRefuseException.class);
         assertThat(service.emettre(MEDECIN, PATIENT, rdvCommun.id(), LIGNES)).isNotNull();
+    }
+
+    @Test
+    void une_ordonnance_emise_depuis_trop_longtemps_est_expiree_et_non_delivrable() {
+        emiseLe(PATIENT, "2020-01-10T09:00:00Z", StatutOrdonnance.EMISE, "EEEEEEE2");
+
+        ResultatVerification r = service.verifier("EEEEEEE2");
+
+        assertThat(r.valide()).isFalse();
+        assertThat(r.statut()).isEqualTo(StatutOrdonnance.EXPIREE);
+        assertThatThrownBy(() -> service.delivrer("EEEEEEE2"))
+                .isInstanceOf(dz.tabibi.backend.commun.domain.TransitionInvalideException.class)
+                .hasMessageContaining("expirée");
+        assertThat(repository.parCode("EEEEEEE2").orElseThrow().statut()).isEqualTo(StatutOrdonnance.EMISE);
     }
 }
