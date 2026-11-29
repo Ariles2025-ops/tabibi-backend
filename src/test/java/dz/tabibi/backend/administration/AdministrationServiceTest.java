@@ -161,6 +161,30 @@ class AdministrationServiceTest {
     }
 
     @Test
+    void validation_et_refus_sont_notifies_en_arabe_si_le_medecin_est_arabophone() {
+        var profils = new dz.tabibi.backend.profil.adapter.EnMemoireProfilRepository();
+        profils.enregistrer(new dz.tabibi.backend.profil.domain.Profil(MEDECIN, "Nadia", "0550000000",
+                null, null, "ar", Instant.now()));
+        service.setProfils(profils);
+        CandidatureMedecin c = service.deposer(MEDECIN, DEMANDE);
+
+        service.valider(c.id());
+
+        assertThat(notificationsDe(MEDECIN).get(0).sujet()).isEqualTo("تم قبول الطلب");
+        assertThat(notificationsDe(MEDECIN).get(0).message()).contains("نداويك").doesNotContain("Candidature");
+
+        UUID autre = UUID.randomUUID();
+        profils.enregistrer(new dz.tabibi.backend.profil.domain.Profil(autre, "Karim", "0550000001",
+                null, null, "ar", Instant.now()));
+        CandidatureMedecin c2 = service.deposer(autre, DEMANDE);
+
+        service.refuser(c2.id(), "رقم غير مقروء");
+
+        assertThat(notificationsDe(autre).get(0).sujet()).isEqualTo("تم رفض الطلب");
+        assertThat(notificationsDe(autre).get(0).message()).contains("رقم غير مقروء");
+    }
+
+    @Test
     void valider_complete_les_libelles_absents_par_les_codes() {
         CandidatureMedecin c = service.deposer(MEDECIN,
                 new DemandeCandidature("Dr Nadia Bensalem", "cardiologue", null, "16", null, null, "16-12345", null));
@@ -238,8 +262,21 @@ class AdministrationServiceTest {
         avis.enregistrer(dz.tabibi.backend.avis.domain.Avis.deposer(UUID.randomUUID(), UUID.randomUUID(), MEDECIN, 5, null,
                 Instant.parse("2026-01-11T09:00:00Z")));
 
+        dz.tabibi.backend.demandes.domain.DemandePraticienRepository demandes =
+                new dz.tabibi.backend.demandes.adapter.EnMemoireDemandePraticienRepository();
+        service.setDemandesPraticien(demandes);
+        Instant t = Instant.parse("2026-01-10T09:00:00Z");
+        demandes.enregistrer(dz.tabibi.backend.demandes.domain.DemandePraticien.creer(UUID.randomUUID(), "Dr A", "cardiologue",
+                "16", null, "16-1", "0550000000", null, null, null, t));
+        demandes.enregistrer(dz.tabibi.backend.demandes.domain.DemandePraticien.creer(UUID.randomUUID(), "Dr B", "cardiologue",
+                "16", null, "16-2", "0550000001", null, null, null, t));
+        demandes.enregistrer(dz.tabibi.backend.demandes.domain.DemandePraticien.creer(UUID.randomUUID(), "Dr C", "cardiologue",
+                "16", null, "16-3", "0550000002", null, null, null, t)
+                .clôturee(dz.tabibi.backend.demandes.domain.StatutDemande.TRAITEE, t));
+
         StatistiquesAdministration stats = service.statistiques();
         assertThat(stats.avisSignales()).isEqualTo(1);
+        assertThat(stats.demandesNouvelles()).isEqualTo(2);
 
         assertThat(stats.candidaturesEnAttente()).isEqualTo(2);
         assertThat(stats.candidaturesValidees()).isEqualTo(1);

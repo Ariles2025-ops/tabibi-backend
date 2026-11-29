@@ -251,9 +251,9 @@ public class AdministrationService {
         }
         medecins.enregistrer(fichePublique(validee));
         roles.accorder(validee.medecinId());
-        notifieur.notifier(validee.medecinId(), "Candidature validée",
-                "Votre candidature a été validée : vous figurez désormais sur la plateforme Ndawik. "
-                        + "Reconnectez-vous pour ouvrir votre espace médecin.", "/medecin/agenda");
+        String langue = Messages.langueDe(profils, validee.medecinId());
+        notifieur.notifier(validee.medecinId(), Messages.candidatureValideeSujet(langue),
+                Messages.candidatureValideeMessage(langue), "/medecin/agenda");
         return validee;
     }
 
@@ -266,8 +266,9 @@ public class AdministrationService {
     @Transactional
     public CandidatureMedecin refuser(UUID candidatureId, String motif) {
         CandidatureMedecin refusee = candidatures.enregistrer(charger(candidatureId).refuser(motif, Instant.now()));
-        notifieur.notifier(refusee.medecinId(), "Candidature refusée",
-                "Votre candidature a été refusée. Motif : " + refusee.motifRefus(), "/medecin/candidature");
+        String langue = Messages.langueDe(profils, refusee.medecinId());
+        notifieur.notifier(refusee.medecinId(), Messages.candidatureRefuseeSujet(langue),
+                Messages.candidatureRefuseeMessage(langue, refusee.motifRefus()), "/medecin/candidature");
         return refusee;
     }
 
@@ -276,7 +277,17 @@ public class AdministrationService {
                 candidatures.compter(StatutCandidature.EN_ATTENTE),
                 candidatures.compter(StatutCandidature.VALIDEE),
                 candidatures.compter(StatutCandidature.REFUSEE),
-                avis == null ? 0 : avis.parStatut(dz.tabibi.backend.avis.domain.StatutAvis.SIGNALE).size());
+                avis == null ? 0 : avis.parStatut(dz.tabibi.backend.avis.domain.StatutAvis.SIGNALE).size(),
+                demandesPraticien == null ? 0
+                        : demandesPraticien.lister(Optional.of(dz.tabibi.backend.demandes.domain.StatutDemande.NOUVELLE)).size());
+    }
+
+    /** Demandes praticien : sert a compter les demandes nouvelles a traiter. */
+    private dz.tabibi.backend.demandes.domain.DemandePraticienRepository demandesPraticien;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDemandesPraticien(dz.tabibi.backend.demandes.domain.DemandePraticienRepository demandesPraticien) {
+        this.demandesPraticien = demandesPraticien;
     }
 
     private CandidatureMedecin charger(UUID candidatureId) {

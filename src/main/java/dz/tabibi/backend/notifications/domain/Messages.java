@@ -88,14 +88,14 @@ public final class Messages {
     // --- Rendez-vous non honore (patient), ton neutre ---
 
     public static String absentSujet(String langue) {
-        return ar(langue) ? "لم يتم الحضور" : "Rendez-vous non honoré";
+        return ar(langue) ? "تم تسجيل غيابك" : "Absence au rendez-vous";
     }
 
     public static String absentMessage(String langue, String date) {
         return ar(langue)
-                ? "لم يتم موعدك يوم " + date + " (لم يتم الحضور). يرجى الإلغاء مسبقًا لإتاحة المكان."
-                : "Votre rendez-vous du " + date + " n'a pas pu avoir lieu (non honoré). "
-                        + "Pensez à annuler à l'avance pour libérer la place.";
+                ? "سجّل الطبيب غيابك عن موعدك يوم " + date + ". إذا تعذّر حضورك، يرجى الإلغاء مسبقًا لإتاحة المكان."
+                : "Le cabinet a noté votre absence au rendez-vous du " + date + ". "
+                        + "Si vous ne pouvez pas venir, pensez à annuler à l'avance pour libérer la place.";
     }
 
     // --- Nouveau rendez-vous (medecin, secretaire) ---
@@ -168,8 +168,8 @@ public final class Messages {
 
     public static String ordonnanceNouvelleMessage(String langue) {
         return ar(langue)
-                ? "أصدر لك طبيبك وصفة طبية: يمكنك الاطلاع عليها في «وصفاتي»."
-                : "Votre médecin vous a délivré une ordonnance : retrouvez-la dans « Mes ordonnances ».";
+                ? "أصدر لك طبيبك وصفة طبية: يمكنك الاطلاع عليها في «وصفاتي الطبية»."
+                : "Votre médecin a émis une ordonnance pour vous : retrouvez-la dans « Mes ordonnances ».";
     }
 
     public static String ordonnanceAnnuleeSujet(String langue) {
@@ -256,6 +256,26 @@ public final class Messages {
                 : "Votre secrétaire a marqué absent le patient du rendez-vous du " + date + ".";
     }
 
+    public static String annuleParSecretaireSujet(String langue) {
+        return ar(langue) ? "ألغت سكرتيرتك موعدًا" : "Rendez-vous annulé par votre secrétaire";
+    }
+
+    public static String annuleParSecretaireMessage(String langue, String date) {
+        return ar(langue)
+                ? "ألغت سكرتيرتك الموعد المقرر يوم " + date + "."
+                : "Votre secrétaire a annulé le rendez-vous du " + date + ".";
+    }
+
+    public static String deplaceParSecretaireSujet(String langue) {
+        return ar(langue) ? "نقلت سكرتيرتك موعدًا" : "Rendez-vous déplacé par votre secrétaire";
+    }
+
+    public static String deplaceParSecretaireMessage(String langue, String ancienneDate, String nouvelleDate) {
+        return ar(langue)
+                ? "نقلت سكرتيرتك الموعد من يوم " + ancienneDate + " إلى " + nouvelleDate + "."
+                : "Votre secrétaire a déplacé le rendez-vous du " + ancienneDate + " au " + nouvelleDate + ".";
+    }
+
     // --- Teleconsultation (patient) ---
 
     public static String teleconsultationProposeeSujet(String langue) {
@@ -290,6 +310,64 @@ public final class Messages {
                         + ". يبقى موعدك مؤكدًا: يتم في العيادة."
                 : "Votre médecin a annulé la téléconsultation de votre rendez-vous" + (date == null ? "" : " du " + date)
                         + ". Votre rendez-vous reste confirmé : il se tient en cabinet.";
+    }
+
+    // --- Avis : decision de l'equipe (medecin) ---
+
+    public static String avisDecisionSujet(String langue, boolean etaitSignale) {
+        return ar(langue)
+                ? (etaitSignale ? "تقييم تم الإبلاغ عنه: قرار الفريق" : "تقييم: قرار الفريق")
+                : (etaitSignale ? "Avis signalé : décision de l'équipe" : "Avis : décision de l'équipe");
+    }
+
+    public static String avisMasqueMessage(String langue, boolean etaitSignale) {
+        if (ar(langue)) {
+            return etaitSignale
+                    ? "أخفى فريق نداويك التقييم الذي أبلغت عنه: لم يعد ظاهرًا في ملفك."
+                    : "أخفى فريق نداويك تقييمًا يخصك: لم يعد ظاهرًا في ملفك.";
+        }
+        return etaitSignale
+                ? "L'équipe Ndawik a masqué l'avis que vous aviez signalé : il n'est plus visible sur votre profil."
+                : "L'équipe Ndawik a masqué un avis vous concernant : il n'est plus visible sur votre profil.";
+    }
+
+    public static String avisRetabliMessage(String langue) {
+        return ar(langue)
+                ? "أعاد فريق نداويك التقييم: أصبح ظاهرًا في ملفك."
+                : "L'équipe Ndawik a rétabli l'avis : il est visible sur votre profil.";
+    }
+
+    public static String teleconsultationAccepteeSujet(String langue) {
+        return ar(langue) ? "تم قبول الاستشارة عن بُعد" : "Téléconsultation acceptée";
+    }
+
+    public static String teleconsultationAccepteeMessage(String langue) {
+        return ar(langue)
+                ? "قبل المريض الاستشارة عن بُعد: يمكنك بدؤها في موعد الاستشارة."
+                : "Le patient a accepté la téléconsultation : vous pourrez la démarrer à l'heure du rendez-vous.";
+    }
+
+    // --- Candidature medecin (validation / refus) ---
+
+    public static String candidatureValideeSujet(String langue) {
+        return ar(langue) ? "تم قبول الطلب" : "Candidature validée";
+    }
+
+    public static String candidatureValideeMessage(String langue) {
+        return ar(langue)
+                ? "تم قبول طلبك: أصبحت الآن ضمن منصة نداويك. أعد تسجيل الدخول لفتح فضاء الطبيب."
+                : "Votre candidature a été validée : vous figurez désormais sur la plateforme Ndawik. "
+                        + "Reconnectez-vous pour ouvrir votre espace médecin.";
+    }
+
+    public static String candidatureRefuseeSujet(String langue) {
+        return ar(langue) ? "تم رفض الطلب" : "Candidature refusée";
+    }
+
+    public static String candidatureRefuseeMessage(String langue, String motif) {
+        return ar(langue)
+                ? "تم رفض طلبك. السبب: " + motif
+                : "Votre candidature a été refusée. Motif : " + motif;
     }
 
     // --- Compte medecin (suspension / retablissement) ---
@@ -344,5 +422,35 @@ public final class Messages {
         return ar(langue)
                 ? "رفض الشخص المدعو الانضمام إلى عيادتك."
                 : "La personne invitée a refusé de rejoindre votre cabinet.";
+    }
+
+    public static String rattachementRetireSujet(String langue) {
+        return ar(langue) ? "تمت إزالة الارتباط" : "Rattachement retiré";
+    }
+
+    public static String rattachementRetireMessage(String langue) {
+        return ar(langue)
+                ? "أزال طبيب ارتباطك بعيادته."
+                : "Un médecin a retiré votre rattachement à son cabinet.";
+    }
+
+    public static String invitationAnnuleeSujet(String langue) {
+        return ar(langue) ? "تم إلغاء الدعوة" : "Invitation annulée";
+    }
+
+    public static String invitationAnnuleeMessage(String langue) {
+        return ar(langue)
+                ? "ألغى الطبيب دعوته للانضمام إلى عيادته."
+                : "Le médecin a annulé son invitation à rejoindre son cabinet.";
+    }
+
+    public static String secretairePartieSujet(String langue) {
+        return rattachementRetireSujet(langue);
+    }
+
+    public static String secretairePartieMessage(String langue) {
+        return ar(langue)
+                ? "حذفت سكرتيرة حسابها: لم تعد مرتبطة بعيادتك."
+                : "Une secrétaire a supprimé son compte : elle n'est plus rattachée à votre cabinet.";
     }
 }

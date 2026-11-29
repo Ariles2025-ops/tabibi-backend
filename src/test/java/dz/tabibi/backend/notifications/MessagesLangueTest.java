@@ -33,10 +33,11 @@ class MessagesLangueTest {
 
     @Test
     void le_patient_absent_est_notifie_sur_un_ton_neutre_dans_sa_langue() {
-        assertThat(Messages.absentSujet("ar")).isEqualTo("لم يتم الحضور");
-        assertThat(Messages.absentMessage("ar", "d")).contains("d").doesNotContain("Vous");
-        assertThat(Messages.absentSujet("fr")).isEqualTo("Rendez-vous non honoré");
-        assertThat(Messages.absentMessage("fr", "d")).contains("n'a pas pu avoir lieu").doesNotContain("pas venu");
+        assertThat(Messages.absentSujet("ar")).isEqualTo("تم تسجيل غيابك");
+        assertThat(Messages.absentMessage("ar", "d")).contains("d").contains("سجّل الطبيب غيابك").doesNotContain("Vous");
+        assertThat(Messages.absentSujet("fr")).isEqualTo("Absence au rendez-vous");
+        assertThat(Messages.absentMessage("fr", "d")).contains("Le cabinet a noté votre absence")
+                .doesNotContain("non honoré").doesNotContain("n'a pas pu avoir lieu").doesNotContain("pas venu");
     }
 
     @Test
@@ -88,6 +89,10 @@ class MessagesLangueTest {
         assertThat(Messages.deplaceCabinetMessage("fr", "d1", "d2")).contains("d1").contains("d2");
         assertThat(Messages.medecinIndisponibleSujet("fr")).isEqualTo("Rendez-vous annulé : médecin indisponible");
         assertThat(Messages.ordonnanceNouvelleSujet("fr")).isEqualTo("Nouvelle ordonnance");
+        assertThat(Messages.ordonnanceNouvelleMessage("ar")).contains("«وصفاتي الطبية»");
+        assertThat(Messages.ordonnanceNouvelleMessage("fr"))
+                .isEqualTo("Votre médecin a émis une ordonnance pour vous : retrouvez-la dans « Mes ordonnances ».")
+                .doesNotContain("délivr");
         assertThat(Messages.ordonnanceAnnuleeMessage("fr", null)).isEqualTo("Votre médecin a annulé une ordonnance.");
         assertThat(Messages.ordonnanceDelivreeSujet("fr")).isEqualTo("Ordonnance délivrée");
         assertThat(Messages.creneauDisponibleSujet("fr")).isEqualTo("Créneau disponible");
