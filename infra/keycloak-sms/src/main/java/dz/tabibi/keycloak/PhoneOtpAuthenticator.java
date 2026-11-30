@@ -27,7 +27,12 @@ import org.keycloak.theme.Theme;
  *
  * <p>Limites (anti-abus et anti-faux comptes) :
  * <ul>
- *   <li>3 codes par numéro par 15 min, 10 par numéro par jour, 20 par adresse IP par heure ;</li>
+ *   <li>3 codes par numéro par 15 min, 10 par numéro par jour ;</li>
+ *   <li>5 par adresse IP par heure et 10 par jour ;</li>
+ *   <li>5 par heure et 15 par jour pour une même tranche de 100 000 numéros (un robot qui change de numéro à chaque
+ *       demande reste dans la même tranche : incident du 24/11/2026, 86 SMS vers 0559 4x xx xx en 4 h) ;</li>
+ *   <li>40 par heure et 150 par jour au total, tous numéros confondus : plafond de dépense, réglable par
+ *       {@code TABIBI_SMS_MAX_HEURE} et {@code TABIBI_SMS_MAX_JOUR} ;</li>
  *   <li>60 s avant de pouvoir redemander un code ;</li>
  *   <li>code valable 5 min, 5 essais au maximum, stocké uniquement sous forme d'empreinte.</li>
  * </ul>
@@ -42,7 +47,12 @@ public class PhoneOtpAuthenticator implements Authenticator {
     static final int RESEND_AFTER_SECONDS = 60;
     static final int MAX_PER_15_MIN = 3;
     static final int MAX_PER_DAY = 10;
-    static final int MAX_PER_IP_HOUR = 20;
+    static final int MAX_PER_IP_HOUR = 5;
+    static final int MAX_PER_IP_DAY = 10;
+    static final int MAX_PER_BLOCK_HOUR = 5;
+    static final int MAX_PER_BLOCK_DAY = 15;
+    static final int MAX_TOTAL_HOUR = limit("TABIBI_SMS_MAX_HEURE", 40);
+    static final int MAX_TOTAL_DAY = limit("TABIBI_SMS_MAX_JOUR", 150);
 
     private static final String PHONE = "tabibi.phone";
     private static final String HASH = "tabibi.code.hash";
@@ -266,8 +276,41 @@ public class PhoneOtpAuthenticator implements Authenticator {
         String ip = ctx.getConnection().getRemoteAddr();
         if (!reserve(store, "tabibi-otp:" + phone + ":15m:" + now / 900, MAX_PER_15_MIN, 900)) return (int) Math.max(1, (900 - now % 900) / 60);
         if (!reserve(store, "tabibi-otp:" + phone + ":day:" + now / 86400, MAX_PER_DAY, 86400)) return (int) Math.max(1, (86400 - now % 86400) / 60);
-        if (!reserve(store, "tabibi-otp:ip:" + ip + ":" + now / 3600, MAX_PER_IP_HOUR, 3600)) return (int) Math.max(1, (3600 - now % 3600) / 60);
+        int hour = (int) Math.max(1, (3600 - now % 3600) / 60);
+        int day = (int) Math.max(1, (86400 - now % 86400) / 60);
+        String block = block(phone);
+        if (!reserve(store, "tabibi-otp:ip:" + ip + ":" + now / 3600, MAX_PER_IP_HOUR, 3600)) return refused("IP, par heure", phone, ip, hour);
+        if (!reserve(store, "tabibi-otp:ip:" + ip + ":day:" + now / 86400, MAX_PER_IP_DAY, 86400)) return refused("IP, par jour", phone, ip, day);
+        if (!reserve(store, "tabibi-otp:bloc:" + block + ":" + now / 3600, MAX_PER_BLOCK_HOUR, 3600)) return refused("tranche de numéros, par heure", phone, ip, hour);
+        if (!reserve(store, "tabibi-otp:bloc:" + block + ":day:" + now / 86400, MAX_PER_BLOCK_DAY, 86400)) return refused("tranche de numéros, par jour", phone, ip, day);
+        if (!reserve(store, "tabibi-otp:total:" + now / 3600, MAX_TOTAL_HOUR, 3600)) return refused("total, par heure", phone, ip, hour);
+        if (!reserve(store, "tabibi-otp:total:day:" + now / 86400, MAX_TOTAL_DAY, 86400)) return refused("total, par jour", phone, ip, day);
+        log.infof("[SMS] code demandé pour %s (IP %s)", masked(phone), ip);
         return null;
+    }
+
+    /** Tranche de 100 000 numéros : le numéro sans ses 5 derniers chiffres. */
+    static String block(String phone) {
+        return phone.length() > 5 ? phone.substring(0, phone.length() - 5) : phone;
+    }
+
+    /** Numéro sans ses 4 derniers chiffres, pour les journaux. */
+    static String masked(String phone) {
+        return phone.length() > 4 ? phone.substring(0, phone.length() - 4) + "xxxx" : "xxxx";
+    }
+
+    private static Integer refused(String limit, String phone, String ip, int waitMinutes) {
+        log.warnf("[SMS] demande refusée (limite : %s) pour %s (IP %s)", limit, masked(phone), ip);
+        return waitMinutes;
+    }
+
+    static int limit(String env, int fallback) {
+        try {
+            int n = Integer.parseInt(System.getenv(env).trim());
+            return n > 0 ? n : fallback;
+        } catch (RuntimeException e) {
+            return fallback;
+        }
     }
 
     /** Prend la première place libre parmi {@code max} : numéro de la place (0, 1, …), ou -1 si toutes sont prises. */
