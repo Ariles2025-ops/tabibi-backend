@@ -38,6 +38,11 @@ public record Conversation(
         return new Conversation(id, patientId, medecinId, creeLe, dernierMessageLe, true);
     }
 
+    /** Copie de la conversation rouverte par le medecin : le patient peut a nouveau y ecrire. */
+    public Conversation rouvrir() {
+        return new Conversation(id, patientId, medecinId, creeLe, dernierMessageLe, false);
+    }
+
     /** Vrai si cet utilisateur est le patient ou le medecin de la conversation. */
     public boolean participe(UUID utilisateurId) {
         return patientId.equals(utilisateurId) || medecinId.equals(utilisateurId);

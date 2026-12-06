@@ -105,6 +105,14 @@ public class MessagerieController {
         return ConversationVue.de(service.fermer(medecinId, id), service.nonLus(medecinId, id));
     }
 
+    /** Le medecin rouvre une conversation close : le patient peut a nouveau y ecrire (404 / 403 sinon). */
+    @PostMapping("/api/conversations/{id}/rouvrir")
+    @PreAuthorize("hasRole('MEDECIN')")
+    public ConversationVue rouvrir(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        UUID medecinId = identifiant(jwt);
+        return ConversationVue.de(service.rouvrir(medecinId, id), service.nonLus(medecinId, id));
+    }
+
     /** Le sujet du jeton Keycloak est l'identifiant de l'utilisateur, patient ou medecin. */
     private static UUID identifiant(Jwt jwt) {
         return UUID.fromString(jwt.getSubject());
