@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - changeSet:
+      id: 034-reponse-telephone
+      author: tabibi
+      changes:
+        - addColumn:
+            tableName: reponse_pharmacie
+            columns:
+              - column: { name: telephone_pharmacie, type: varchar(20) }

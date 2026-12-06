@@ -30,6 +30,10 @@ class ReponseEntity {
     @Column(name = "nom_pharmacie", nullable = false, length = 160)
     private String nomPharmacie;
 
+    /** Telephone de la pharmacie fige au moment de la reponse (profil), absent pour les anciennes reponses. */
+    @Column(name = "telephone_pharmacie", length = 20)
+    private String telephonePharmacie;
+
     @Column(name = "disponible", nullable = false)
     private boolean disponible;
 
@@ -51,6 +55,7 @@ class ReponseEntity {
         e.besoinId = r.besoinId();
         e.pharmacieId = r.pharmacieId();
         e.nomPharmacie = r.nomPharmacie();
+        e.telephonePharmacie = r.telephonePharmacie();
         e.disponible = r.disponible();
         e.prixDa = r.prixDa();
         e.commentaire = r.commentaire();
@@ -59,6 +64,7 @@ class ReponseEntity {
     }
 
     ReponsePharmacie versDomaine() {
-        return new ReponsePharmacie(id, besoinId, pharmacieId, nomPharmacie, disponible, prixDa, commentaire, repondueLe);
+        return new ReponsePharmacie(id, besoinId, pharmacieId, nomPharmacie, telephonePharmacie, disponible, prixDa,
+                commentaire, repondueLe);
     }
 }

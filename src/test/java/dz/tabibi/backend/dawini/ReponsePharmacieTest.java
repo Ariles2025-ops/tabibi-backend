@@ -37,6 +37,15 @@ class ReponsePharmacieTest {
     }
 
     @Test
+    void le_telephone_est_fige_dans_la_reponse_et_retire_par_sansTelephone() {
+        ReponsePharmacie r = repondre(new DemandeReponse("Pharmacie El Amel", true, 850, null, " 0550123456 "));
+
+        assertThat(r.telephonePharmacie()).isEqualTo("0550123456");
+        assertThat(r.sansTelephone().telephonePharmacie()).isNull();
+        assertThat(r.sansTelephone().nomPharmacie()).isEqualTo("Pharmacie El Amel");
+    }
+
+    @Test
     void le_prix_et_le_commentaire_sont_facultatifs() {
         ReponsePharmacie r = repondre(new DemandeReponse("Pharmacie El Amel", false, null, "  "));
 
