@@ -54,6 +54,15 @@ public class EnMemoireReponseRepository implements ReponseRepository {
     }
 
     @Override
+    public int supprimerParPharmacie(UUID pharmacieId) {
+        synchronized (parId) {
+            int avant = parId.size();
+            parId.values().removeIf(r -> r.pharmacieId().equals(pharmacieId));
+            return avant - parId.size();
+        }
+    }
+
+    @Override
     public long compterParBesoin(UUID besoinId) {
         return toutes().stream().filter(r -> r.besoinId().equals(besoinId)).count();
     }
