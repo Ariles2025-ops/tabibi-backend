@@ -85,6 +85,8 @@ public class SuppressionCompteService {
         listeAttente.retirerToutes(utilisateurId);
         int conversations = messagerie.supprimerToutesDe(utilisateurId);
         int demandes = dawini.supprimerDemandesDe(utilisateurId);
+        // Pharmacie : ses reponses Dawini (nom, telephone) ne restent pas visibles des patients.
+        int reponsesDawini = dawini.supprimerReponsesDe(utilisateurId);
         int avisEfface = avis.effacerCommentairesDuPatient(utilisateurId);
         // Medecin : la fiche publique (nom, adresse, telephone du cabinet...) est retiree de l'annuaire et du plan
         // du site (droit a l'effacement) ; ses avis, rattaches a cette fiche, ne sont plus affiches nulle part.
@@ -99,8 +101,8 @@ public class SuppressionCompteService {
         comptes.supprimer(utilisateurId);
         log.info("Compte {} supprime a sa demande ({} rendez-vous a venir annules, {} rendez-vous du patient anonymises, "
                 + "{} rendez-vous a venir annules par le cabinet, {} rendez-vous telephoniques anonymises, {} conversations, "
-                + "{} demandes Dawini, {} commentaires d'avis effaces, {} notifications supprimees).",
+                + "{} demandes Dawini, {} reponses Dawini, {} commentaires d'avis effaces, {} notifications supprimees).",
                 utilisateurId, annules, anonymisesPatient, annulesMedecin, anonymises, conversations, demandes,
-                avisEfface, nbNotifications);
+                reponsesDawini,                avisEfface, nbNotifications);
     }
 }

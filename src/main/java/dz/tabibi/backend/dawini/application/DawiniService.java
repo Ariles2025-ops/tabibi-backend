@@ -63,6 +63,15 @@ public class DawiniService {
     }
 
     /**
+     * Suppression du compte d'une pharmacie : ses reponses (nom, telephone) disparaissent des demandes des
+     * patients. @return le nombre de reponses supprimees.
+     */
+    @Transactional
+    public int supprimerReponsesDe(UUID pharmacieId) {
+        return reponses.supprimerParPharmacie(pharmacieId);
+    }
+
+    /**
      * Publie un besoin ouvert pour le patient connecte.
      * @throws BesoinInvalideException si le medicament ou la wilaya manque, ou si une donnee est trop longue.
      */
