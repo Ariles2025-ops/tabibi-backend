@@ -17,4 +17,8 @@ interface ReponseJpa extends JpaRepository<ReponseEntity, UUID> {
     @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
     @org.springframework.data.jpa.repository.Query("delete from ReponseEntity r where r.besoinId = :besoinId")
     int supprimerParBesoin(@org.springframework.data.repository.query.Param("besoinId") UUID besoinId);
+
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @org.springframework.data.jpa.repository.Query("delete from ReponseEntity r where r.pharmacieId = :pharmacieId")
+    int supprimerParPharmacie(@org.springframework.data.repository.query.Param("pharmacieId") UUID pharmacieId);
 }

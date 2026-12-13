@@ -22,4 +22,7 @@ public interface ReponseRepository {
 
     /** Supprime definitivement toutes les reponses a un besoin (suppression du compte du patient). */
     void supprimerParBesoin(UUID besoinId);
+
+    /** Supprime definitivement toutes les reponses d'une pharmacie (suppression de son compte). @return le nombre supprime. */
+    int supprimerParPharmacie(UUID pharmacieId);
 }

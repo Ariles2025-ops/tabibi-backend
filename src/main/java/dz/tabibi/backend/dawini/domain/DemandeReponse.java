@@ -9,5 +9,11 @@ public record DemandeReponse(
         String nomPharmacie,
         Boolean disponible,
         Integer prixDa,
-        String commentaire
-) {}
+        String commentaire,
+        String telephonePharmacie
+) {
+    /** Sans telephone (le controleur le lit dans le profil de la pharmacie). */
+    public DemandeReponse(String nomPharmacie, Boolean disponible, Integer prixDa, String commentaire) {
+        this(nomPharmacie, disponible, prixDa, commentaire, null);
+    }
+}

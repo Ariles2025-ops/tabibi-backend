@@ -125,6 +125,21 @@ public class MessagerieService {
         return conversation.fermee() ? conversation : conversations.enregistrer(conversation.fermer());
     }
 
+    /**
+     * Le medecin rouvre une conversation qu'il avait close : le patient peut a nouveau lui ecrire
+     * (tant qu'il a un rendez-vous valable). Idempotent.
+     * @throws ConversationIntrouvableException si la conversation n'existe pas.
+     * @throws AccesRefuseException si l'utilisateur n'est pas le medecin de la conversation.
+     */
+    @Transactional
+    public Conversation rouvrir(UUID medecinId, UUID conversationId) {
+        Conversation conversation = chargerPour(medecinId, conversationId);
+        if (!conversation.medecinId().equals(medecinId)) {
+            throw new AccesRefuseException("Seul le médecin peut rouvrir la conversation.");
+        }
+        return conversation.fermee() ? conversations.enregistrer(conversation.rouvrir()) : conversation;
+    }
+
     /** Rendez-vous confirme ou honore avec ce medecin, a venir ou termine depuis moins de 30 jours. */
     private boolean aRendezVousValable(UUID patientId, UUID medecinId) {
         Instant limite = Instant.now().minus(VALIDITE);

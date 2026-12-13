@@ -86,7 +86,7 @@ class DawiniWebTest {
 
     private static ReponsePharmacie reponse(BesoinMedicament b) {
         return ReponsePharmacie.repondre(b.id(), PHARMACIE,
-                new DemandeReponse("Pharmacie El Amel", true, 850, "En stock ce matin."),
+                new DemandeReponse("Pharmacie El Amel", true, 850, "En stock ce matin.", "0550123456"),
                 Instant.parse("2026-09-18T11:00:00Z"));
     }
 
@@ -290,7 +290,8 @@ class DawiniWebTest {
            .andExpect(jsonPath("$[0].id").value(r.id().toString()))
            .andExpect(jsonPath("$[0].nomPharmacie").value("Pharmacie El Amel"))
            .andExpect(jsonPath("$[0].disponible").value(true))
-           .andExpect(jsonPath("$[0].prixDa").value(850));
+           .andExpect(jsonPath("$[0].prixDa").value(850))
+           .andExpect(jsonPath("$[0].telephonePharmacie").value("0550123456"));
         verify(service, never()).reponsesPourPharmacie(any());
     }
 
@@ -301,7 +302,8 @@ class DawiniWebTest {
 
         mvc.perform(get("/api/dawini/besoins/{id}/reponses", b.id()).with(pharmacie()))
            .andExpect(status().isOk())
-           .andExpect(jsonPath("$[0].besoinId").value(b.id().toString()));
+           .andExpect(jsonPath("$[0].besoinId").value(b.id().toString()))
+           .andExpect(jsonPath("$[0].telephonePharmacie").doesNotExist());
         verify(service, never()).reponsesPourPatient(any(), any());
     }
 

@@ -46,6 +46,12 @@ public class JpaReponseRepository implements ReponseRepository {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
+    public int supprimerParPharmacie(UUID pharmacieId) {
+        return jpa.supprimerParPharmacie(pharmacieId);
+    }
+
+    @Override
     public long compterParBesoin(UUID besoinId) {
         return jpa.countByBesoinId(besoinId);
     }

@@ -64,10 +64,10 @@ public class DawiniController {
     }
 
     /** Vue d'une reponse de pharmacie. */
-    public record ReponseVue(UUID id, UUID besoinId, UUID pharmacieId, String nomPharmacie, boolean disponible,
+    public record ReponseVue(UUID id, UUID besoinId, UUID pharmacieId, String nomPharmacie, String telephonePharmacie, boolean disponible,
                              Integer prixDa, String commentaire, Instant repondueLe) {
         static ReponseVue de(ReponsePharmacie r) {
-            return new ReponseVue(r.id(), r.besoinId(), r.pharmacieId(), r.nomPharmacie(), r.disponible(),
+            return new ReponseVue(r.id(), r.besoinId(), r.pharmacieId(), r.nomPharmacie(), r.telephonePharmacie(), r.disponible(),
                     r.prixDa(), r.commentaire(), r.repondueLe());
         }
     }
@@ -119,7 +119,14 @@ public class DawiniController {
             // repondre sous le nom d'une autre. Sans profil renseigne, la reponse est incomplete (400).
             String nom = profils.parUtilisateur(pharmacie).map(p -> p.nomComplet())
                     .filter(n -> n != null && !n.isBlank()).orElse(null);
-            demande = new DemandeReponse(nom, demande.disponible(), demande.prixDa(), demande.commentaire());
+            // Le telephone vient aussi du profil : sans lui, le patient ne pourrait pas joindre la pharmacie.
+            String telephone = profils.parUtilisateur(pharmacie).map(p -> p.telephone())
+                    .filter(t -> t != null && !t.isBlank()).orElse(null);
+            if (telephone == null) {
+                throw new dz.tabibi.backend.dawini.domain.ReponseInvalideException(
+                        "Le téléphone de la pharmacie est obligatoire : renseignez-le dans votre profil.");
+            }
+            demande = new DemandeReponse(nom, demande.disponible(), demande.prixDa(), demande.commentaire(), telephone);
         }
         ReponsePharmacie reponse = service.repondre(pharmacie, id, demande);
         return ResponseEntity.status(HttpStatus.CREATED).body(ReponseVue.de(reponse));
@@ -134,7 +141,7 @@ public class DawiniController {
     public List<ReponseVue> reponses(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt,
                                      Authentication authentication) {
         List<ReponsePharmacie> reponses = aLeRole(authentication, ROLE_PHARMACIE)
-                ? service.reponsesPourPharmacie(id)
+                ? service.reponsesPourPharmacie(id).stream().map(ReponsePharmacie::sansTelephone).toList()
                 : service.reponsesPourPatient(identifiant(jwt), id);
         return reponses.stream().map(ReponseVue::de).toList();
     }

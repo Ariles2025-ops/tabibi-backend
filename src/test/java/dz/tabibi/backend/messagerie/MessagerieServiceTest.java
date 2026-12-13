@@ -133,6 +133,17 @@ class MessagerieServiceTest {
     }
 
     @Test
+    void le_medecin_peut_rouvrir_une_conversation_fermee_et_le_patient_reecrit() {
+        Conversation c = conversationOuverte();
+        service.fermer(MEDECIN, c.id());
+
+        assertThat(service.rouvrir(MEDECIN, c.id()).fermee()).isFalse();
+        assertThat(service.rouvrir(MEDECIN, c.id()).fermee()).isFalse();
+        assertThat(service.envoyer(PATIENT, c.id(), "Merci").contenu()).isEqualTo("Merci");
+        assertThatThrownBy(() -> service.rouvrir(PATIENT, c.id())).isInstanceOf(AccesRefuseException.class);
+    }
+
+    @Test
     void seul_le_medecin_de_la_conversation_peut_la_fermer() {
         Conversation c = conversationOuverte();
 

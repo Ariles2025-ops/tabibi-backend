@@ -219,6 +219,22 @@ class SuppressionCompteServiceTest {
     }
 
     @Test
+    void une_pharmacie_qui_supprime_son_compte_voit_ses_reponses_dawini_disparaitre_chez_les_patients() {
+        UUID pharmacie = UUID.randomUUID();
+        UUID autrePharmacie = UUID.randomUUID();
+        DawiniService dawini = new DawiniService(besoins, reponses, (d, s, m) -> { });
+        BesoinMedicament besoin = dawini.publier(PATIENT, new DemandeBesoin("Insuline", "16", null, null));
+        dawini.repondre(pharmacie, besoin.id(), new DemandeReponse("Pharmacie X", true, 800, null));
+        dawini.repondre(autrePharmacie, besoin.id(), new DemandeReponse("Pharmacie Y", true, 800, null));
+
+        service.supprimer(pharmacie);
+
+        assertThat(reponses.parBesoin(besoin.id())).hasSize(1);
+        assertThat(reponses.parBesoinEtPharmacie(besoin.id(), pharmacie)).isEmpty();
+        assertThat(besoins.parId(besoin.id())).isPresent();
+    }
+
+    @Test
     void efface_le_commentaire_des_avis_du_patient_mais_garde_la_note() {
         RendezVous honore = rdvs.enregistrer(new RendezVous(UUID.randomUUID(), PATIENT, MEDECIN,
                 Instant.now().minusSeconds(86_400), StatutRdv.HONORE));

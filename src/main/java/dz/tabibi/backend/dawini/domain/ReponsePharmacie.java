@@ -12,6 +12,7 @@ public record ReponsePharmacie(
         UUID besoinId,
         UUID pharmacieId,
         String nomPharmacie,
+        String telephonePharmacie,
         boolean disponible,
         Integer prixDa,
         String commentaire,
@@ -20,6 +21,12 @@ public record ReponsePharmacie(
 
     public static final int LONGUEUR_MAX_NOM = 160;
     public static final int LONGUEUR_MAX_COMMENTAIRE = 500;
+
+    /** Copie sans le telephone : une pharmacie ne voit jamais le numero d'une autre pharmacie. */
+    public ReponsePharmacie sansTelephone() {
+        return new ReponsePharmacie(id, besoinId, pharmacieId, nomPharmacie, null, disponible, prixDa,
+                commentaire, repondueLe);
+    }
 
     /**
      * Repond a un besoin. Regles : nom de la pharmacie (au plus {@value #LONGUEUR_MAX_NOM} caracteres) et
@@ -50,7 +57,9 @@ public record ReponsePharmacie(
             throw new ReponseInvalideException(
                     "Le commentaire ne peut pas dépasser " + LONGUEUR_MAX_COMMENTAIRE + " caractères.");
         }
-        return new ReponsePharmacie(UUID.randomUUID(), besoinId, pharmacieId, nom, demande.disponible(),
+        String telephone = (demande.telephonePharmacie() == null || demande.telephonePharmacie().isBlank())
+                ? null : demande.telephonePharmacie().strip();
+        return new ReponsePharmacie(UUID.randomUUID(), besoinId, pharmacieId, nom, telephone, demande.disponible(),
                 demande.prixDa(), commentaire, repondueLe);
     }
 }

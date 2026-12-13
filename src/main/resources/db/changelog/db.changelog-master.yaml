@@ -65,3 +65,5 @@ databaseChangeLog:
       file: db/changelog/032-demande-praticien.yaml
   - include:
       file: db/changelog/033-appareil.yaml
+  - include:
+      file: db/changelog/034-reponse-telephone.yaml
